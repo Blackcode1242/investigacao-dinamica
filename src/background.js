@@ -7,6 +7,7 @@ import {
 /* Mestre: mantém o selo de pedidos e o caderno de pistas em dia */
 let rodando = false;
 let refazer = false;
+let ultimaAssinaturaRemovidas = null;
 async function manter() {
   if (rodando) {
     refazer = true;
@@ -56,6 +57,7 @@ async function manter() {
 
       // Remove marcadores órfãos quando a perícia correspondente deixa de existir.
       const removidasValidas = [...removidas].filter((id) => idsExistentes.has(id));
+      ultimaAssinaturaRemovidas = JSON.stringify(removidasValidas);
       const novo = [...mapa.values()];
       const mudouCaderno = JSON.stringify(novo) !== JSON.stringify(atual);
       const mudouRemovidas = JSON.stringify(removidasValidas) !== JSON.stringify(meta[KEY_CADERNO_REMOVIDAS] ?? []);
@@ -146,6 +148,13 @@ OBR.onReady(async () => {
   if (role === "GM") {
     OBR.scene.items.onChange(() => manter());
     OBR.scene.onReadyChange((pronta) => pronta && manter());
+    OBR.room.onMetadataChange((meta) => {
+      const assinatura = JSON.stringify(meta[KEY_CADERNO_REMOVIDAS] ?? []);
+      if (assinatura !== ultimaAssinaturaRemovidas) {
+        ultimaAssinaturaRemovidas = assinatura;
+        manter();
+      }
+    });
     if (await OBR.scene.isReady()) manter();
   }
 });
