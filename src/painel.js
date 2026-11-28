@@ -25,19 +25,26 @@ const aviso = (msg, tipo = "ERROR") => OBR.notification.show(msg, tipo);
 async function copiarPista(e) {
   const texto = [e.titulo || e.pericia || e.ponto, e.pista].filter(Boolean).join("\n\n");
   try {
+    let copiado = false;
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(texto);
-    } else {
+      try {
+        await navigator.clipboard.writeText(texto);
+        copiado = true;
+      } catch {
+        // O iframe pode negar a API moderna; tenta o método de compatibilidade.
+      }
+    }
+    if (!copiado) {
       const area = document.createElement("textarea");
       area.value = texto;
       area.style.position = "fixed";
       area.style.opacity = "0";
       document.body.append(area);
       area.select();
-      const ok = document.execCommand("copy");
+      copiado = document.execCommand("copy");
       area.remove();
-      if (!ok) throw new Error("A cópia não foi autorizada pelo navegador.");
     }
+    if (!copiado) throw new Error("A cópia não foi autorizada pelo navegador.");
     aviso("Texto da pista copiado.", "SUCCESS");
   } catch {
     aviso("Não foi possível copiar. Verifique a permissão de área de transferência do navegador.");
