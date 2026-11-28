@@ -51,8 +51,19 @@ async function editarPista(id, alteracoes) {
   await OBR.room.setMetadata({ [KEY_CADERNO]: novo });
 }
 
-async function removerPista(id) {
-  if (!window.confirm("Remover esta pista do caderno compartilhado? A pista original continuará cadastrada no ponto de interesse.")) return;
+async function removerPista(id, botao) {
+  if (!botao.dataset.confirma) {
+    botao.dataset.confirma = "1";
+    botao.classList.add("armed");
+    botao.textContent = "Confirmar remoção";
+    setTimeout(() => {
+      if (!botao.isConnected) return;
+      delete botao.dataset.confirma;
+      botao.classList.remove("armed");
+      botao.textContent = "Remover";
+    }, 3500);
+    return;
+  }
   try {
     const meta = await OBR.room.getMetadata();
     const removidas = new Set(meta[KEY_CADERNO_REMOVIDAS] ?? []);
@@ -64,7 +75,7 @@ async function removerPista(id) {
     });
     caderno = caderno.filter((e) => e.id !== id);
     render();
-    aviso("Pista removida do caderno compartilhado.", "SUCCESS");
+    aviso("Pista removida do caderno compartilhado. A pista original continua no ponto.", "SUCCESS");
   } catch (e) {
     aviso(`Não foi possível remover a pista: ${e?.message ?? e}`);
   }
@@ -182,7 +193,7 @@ function cardPista(e) {
       h("div", { class: "nota-acoes" },
         h("button", { class: "btn btn-sm btn-ghost", title: "Copiar texto da pista", onClick: () => copiarPista(e) }, "Copiar"),
         role === "GM"
-          ? h("button", { class: "btn btn-sm btn-ghost btn-danger", title: "Remover do caderno compartilhado", onClick: () => removerPista(e.id) }, "Remover")
+          ? h("button", { class: "btn btn-sm btn-ghost btn-danger", title: "Clique duas vezes para remover do caderno compartilhado", onClick: (ev) => removerPista(e.id, ev.currentTarget) }, "Remover")
           : null
       )
     ),
