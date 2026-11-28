@@ -138,7 +138,7 @@ export function pedidosValidos(item) {
   const d = item.metadata[KEY];
   if (!d) return [];
   return (item.metadata[KEY_PEDIDOS] ?? []).filter((r) =>
-    d.pericias.some((p) => p.id === r.periciaId && !p.descoberta && !p.bloqueada)
+    d.pericias.some((p) => p.id === r.periciaId && p.visivel !== false && !p.descoberta && !p.bloqueada)
   );
 }
 
