@@ -1,6 +1,9 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
-import { KEY, KEY_CADERNO, aplicarTema, criarPonto, focar, irParaPonto, abrirPopover, pedidosValidos } from "./shared.js";
+import {
+  NS, KEY, KEY_CADERNO, KEY_CADERNO_REMOVIDAS,
+  aplicarTema, criarPonto, focar, irParaPonto, abrirPopover, pedidosValidos,
+} from "./shared.js";
 import { h, icon, cabecalho, pill } from "./ui.js";
 
 const app = document.getElementById("app");
@@ -11,8 +14,61 @@ let pontos = []; // só o mestre enxerga todos
 let caderno = [];
 let pronta = false;
 let criando = false;
+let buscaCaderno = "";
+let notasPessoais = "";
+let chaveNotasPessoais = "";
 
 const aviso = (msg, tipo = "ERROR") => OBR.notification.show(msg, tipo);
+
+/* ---------- Ferramentas do caderno ---------- */
+
+async function copiarPista(e) {
+  const texto = [e.titulo || e.pericia || e.ponto, e.pista].filter(Boolean).join("\n\n");
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(texto);
+    } else {
+      const area = document.createElement("textarea");
+      area.value = texto;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (!ok) throw new Error("A cópia não foi autorizada pelo navegador.");
+    }
+    aviso("Texto da pista copiado.", "SUCCESS");
+  } catch {
+    aviso("Não foi possível copiar. Verifique a permissão de área de transferência do navegador.");
+  }
+}
+
+async function editarPista(id, alteracoes) {
+  const meta = await OBR.room.getMetadata();
+  const atual = meta[KEY_CADERNO] ?? [];
+  const novo = atual.map((e) => e.id === id ? { ...e, ...alteracoes } : e);
+  await OBR.room.setMetadata({ [KEY_CADERNO]: novo });
+}
+
+async function removerPista(id) {
+  if (!window.confirm("Remover esta pista do caderno compartilhado? A pista original continuará cadastrada no ponto de interesse.")) return;
+  try {
+    const meta = await OBR.room.getMetadata();
+    const removidas = new Set(meta[KEY_CADERNO_REMOVIDAS] ?? []);
+    removidas.add(id);
+    const atual = meta[KEY_CADERNO] ?? [];
+    await OBR.room.setMetadata({
+      [KEY_CADERNO_REMOVIDAS]: [...removidas],
+      [KEY_CADERNO]: atual.filter((e) => e.id !== id),
+    });
+    caderno = caderno.filter((e) => e.id !== id);
+    render();
+    aviso("Pista removida do caderno compartilhado.", "SUCCESS");
+  } catch (e) {
+    aviso(`Não foi possível remover a pista: ${e?.message ?? e}`);
+  }
+}
 
 /* ---------- Mestre: lista de pontos ---------- */
 
@@ -79,56 +135,185 @@ function viewPontos() {
 
 /* ---------- Caderno de pistas (mestre e jogadores) ---------- */
 
+function campoBusca() {
+  return h("label", { class: "field caderno-busca" },
+    h("span", { class: "lbl" }, icon("search", 13), "Pesquisar no caderno"),
+    h("input", {
+      type: "text",
+      value: buscaCaderno,
+      placeholder: "Buscar por título ou descrição…",
+      "data-preserve-focus": "busca-caderno",
+      onInput: (e) => { buscaCaderno = e.target.value; render(); },
+    })
+  );
+}
+
+function cardPista(e) {
+  const titulo = e.titulo || e.pericia || e.ponto || "Pista sem título";
+  const categoria = (e.categoria || "Geral").trim() || "Geral";
+  const cabeca = role === "GM"
+    ? h("input", {
+        class: "nota-titulo-edit",
+        type: "text",
+        maxlength: 100,
+        value: titulo,
+        placeholder: "Título da pista",
+        onChange: (ev) => editarPista(e.id, { titulo: ev.target.value.trim() || "Pista sem título" }).catch(() => aviso("Não foi possível salvar o título.")),
+      })
+    : h("strong", { class: "nota-titulo" }, titulo);
+
+  const categoriaUI = role === "GM"
+    ? h("label", { class: "nota-categoria-editor" },
+        h("span", { class: "lbl" }, "Categoria"),
+        h("input", {
+          type: "text",
+          list: "categorias-pistas",
+          value: categoria,
+          placeholder: "Ex.: Pessoas",
+          maxlength: 40,
+          onChange: (ev) => editarPista(e.id, { categoria: ev.target.value.trim() || "Geral" }).catch(() => aviso("Não foi possível salvar a categoria.")),
+        })
+      )
+    : h("span", { class: "nota-categoria" }, categoria);
+
+  return h("article", { class: "nota" },
+    h("div", { class: "nota-top" },
+      cabeca,
+      h("div", { class: "nota-acoes" },
+        h("button", { class: "btn btn-sm btn-ghost", title: "Copiar texto da pista", onClick: () => copiarPista(e) }, "Copiar"),
+        role === "GM"
+          ? h("button", { class: "btn btn-sm btn-ghost btn-danger", title: "Remover do caderno compartilhado", onClick: () => removerPista(e.id) }, "Remover")
+          : null
+      )
+    ),
+    h("div", { class: "nota-meta" }, e.pericia || "Perícia", " · ", e.ponto || "Ponto sem título"),
+    categoriaUI,
+    h("p", { class: "texto" }, e.pista || "—")
+  );
+}
+
 function viewCaderno() {
-  if (!caderno.length) {
-    return h("div", { class: "empty" },
-      icon("book", 28),
-      h("p", {}, "Nenhuma pista descoberta ainda."),
-      h("p", { class: "muted small" },
-        role === "GM" ? "As pistas que os jogadores descobrirem aparecem aqui." : "Selecione um brilho no mapa para investigar.")
-    );
+  const consulta = buscaCaderno.trim().toLocaleLowerCase("pt-BR");
+  const filtradas = [...caderno]
+    .filter((e) => {
+      const texto = [e.titulo, e.pista, e.pericia, e.ponto, e.categoria].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
+      return !consulta || texto.includes(consulta);
+    })
+    .sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+
+  if (!filtradas.length) {
+    return [
+      campoBusca(),
+      role === "GM" ? h("datalist", { id: "categorias-pistas" },
+        ["Pessoas", "Locais", "Objetos", "Documentos", "Eventos", "Geral"].map((v) => h("option", { value: v }))
+      ) : null,
+      h("div", { class: "empty" },
+        icon("book", 28),
+        h("p", {}, consulta ? "Nenhuma pista corresponde à pesquisa." : "Nenhuma pista descoberta ainda."),
+        h("p", { class: "muted small" },
+          role === "GM" ? "As pistas descobertas aparecem aqui. Você pode copiá-las, categorizá-las ou removê-las deste caderno." : "As pistas compartilhadas pelo grupo aparecem aqui.")
+      )
+    ];
   }
+
   const grupos = new Map();
-  for (const e of [...caderno].sort((a, b) => a.ts - b.ts)) {
-    if (!grupos.has(e.ponto)) grupos.set(e.ponto, []);
-    grupos.get(e.ponto).push(e);
+  for (const e of filtradas) {
+    const categoria = (e.categoria || "Geral").trim() || "Geral";
+    if (!grupos.has(categoria)) grupos.set(categoria, []);
+    grupos.get(categoria).push(e);
   }
-  return h("div", { class: "grupos" }, [...grupos].map(([ponto, es]) =>
-    h("section", { class: "grupo" },
-      h("div", { class: "grupo-titulo" }, icon("pin", 13), ponto),
-      es.map((e) => h("div", { class: "nota" },
-        h("div", { class: "nota-pericia" }, e.pericia),
-        h("p", {}, e.pista || "—")
-      ))
-    )
-  ));
+
+  return [
+    campoBusca(),
+    role === "GM" ? h("datalist", { id: "categorias-pistas" },
+      ["Pessoas", "Locais", "Objetos", "Documentos", "Eventos", "Geral"].map((v) => h("option", { value: v }))
+    ) : null,
+    h("p", { class: "hint" }, `${filtradas.length} pista${filtradas.length === 1 ? "" : "s"} no resultado${consulta ? " da pesquisa" : ""}.`),
+    h("div", { class: "grupos" }, [...grupos].map(([categoria, es]) =>
+      h("section", { class: "grupo" },
+        h("div", { class: "grupo-titulo" }, icon("pin", 13), categoria),
+        es.map(cardPista)
+      )
+    ))
+  ];
+}
+
+/* ---------- Anotações particulares ---------- */
+
+function viewAnotacoes() {
+  const texto = h("textarea", {
+    class: "anotacoes-privadas",
+    rows: 14,
+    value: notasPessoais,
+    placeholder: "Registre teorias, suspeitas, lembretes e informações importantes. Estas notas não aparecem para o mestre nem para os outros jogadores.",
+    "data-preserve-focus": "anotacoes-privadas",
+    onInput: (e) => {
+      notasPessoais = e.target.value;
+      try {
+        localStorage.setItem(chaveNotasPessoais, notasPessoais);
+        const status = app.querySelector(".status-anotacoes");
+        if (status) status.textContent = "Salvo automaticamente neste dispositivo.";
+      } catch {
+        const status = app.querySelector(".status-anotacoes");
+        if (status) status.textContent = "Não foi possível salvar neste navegador.";
+      }
+    },
+  });
+  return [
+    h("div", { class: "private-notes-intro" },
+      h("strong", {}, "Seu caderno particular"),
+      h("p", { class: "hint" }, "Somente você vê estas anotações. Elas ficam salvas neste navegador e neste dispositivo, separadas por sala e jogador.")
+    ),
+    texto,
+    h("p", { class: "hint status-anotacoes" }, "Salvo automaticamente neste dispositivo.")
+  ];
 }
 
 /* ---------- Montagem ---------- */
 
 function render() {
   const gm = role === "GM";
-  const atual = gm ? aba : "caderno";
+  const atual = gm ? aba : (aba === "anotacoes" ? "anotacoes" : "caderno");
   const pend = pontos.reduce((s, i) => s + pedidosValidos(i).length, 0);
+
+  // Preserva foco e posição do cursor em pesquisa e anotações quando o caderno sincroniza.
+  const ativo = app.contains(document.activeElement) ? document.activeElement : null;
+  const focoKey = ativo?.getAttribute("data-preserve-focus");
+  const inicio = ativo && typeof ativo.selectionStart === "number" ? ativo.selectionStart : null;
+  const fim = ativo && typeof ativo.selectionEnd === "number" ? ativo.selectionEnd : null;
 
   let sub = "Seu caderno de pistas";
   if (gm) sub = pend ? h("span", { class: "acc" }, `${pend} pedido${pend > 1 ? "s" : ""} aguardando`) : "Painel do mestre";
+  else if (atual === "anotacoes") sub = "Anotações privadas";
 
   const tab = (id, rotulo, n) =>
     h("button", { class: `tab ${aba === id ? "on" : ""}`, onClick: () => { aba = id; render(); } },
-      rotulo, n ? h("span", { class: "count" }, n) : null);
+      rotulo, n != null ? h("span", { class: "count" }, n) : null);
 
-  const y = app.querySelector(".scroll")?.scrollTop ?? 0;
+  const tabs = gm
+    ? h("nav", { class: "tabs" }, tab("pontos", "Pontos", pontos.length), tab("caderno", "Caderno", caderno.length))
+    : h("nav", { class: "tabs" }, tab("caderno", "Caderno", caderno.length), tab("anotacoes", "Minhas notas"));
+
   app.replaceChildren(
     h("div", { class: "shell" },
       cabecalho("Investigação", sub,
         h("button", { class: "btn-icon", title: "Fechar", onClick: () => OBR.action.close() }, icon("x", 16))),
-      gm ? h("nav", { class: "tabs" }, tab("pontos", "Pontos", pontos.length), tab("caderno", "Caderno", caderno.length)) : null,
-      h("main", { class: "scroll" }, atual === "pontos" ? viewPontos() : viewCaderno())
+      tabs,
+      h("main", { class: "scroll" },
+        atual === "pontos" ? viewPontos() : atual === "anotacoes" ? viewAnotacoes() : viewCaderno()
+      )
     )
   );
-  const scroll = app.querySelector(".scroll");
-  if (scroll) scroll.scrollTop = y;
+
+  if (focoKey) {
+    const proximo = [...app.querySelectorAll("[data-preserve-focus]")].find((el) => el.getAttribute("data-preserve-focus") === focoKey);
+    if (proximo) {
+      proximo.focus();
+      if (inicio != null && typeof proximo.setSelectionRange === "function") {
+        try { proximo.setSelectionRange(inicio, fim ?? inicio); } catch {}
+      }
+    }
+  }
 }
 
 async function carregarPontos() {
@@ -137,7 +322,16 @@ async function carregarPontos() {
 
 OBR.onReady(async () => {
   await aplicarTema();
-  role = await OBR.player.getRole();
+  const [papel, playerId] = await Promise.all([OBR.player.getRole(), OBR.player.getId()]);
+  role = papel;
+  aba = role === "GM" ? "pontos" : "caderno";
+
+  const salaId = OBR.room.id || "sala";
+  chaveNotasPessoais = `investigacao-dinamica:notas:${encodeURIComponent(salaId)}:${encodeURIComponent(playerId)}`;
+  if (role !== "GM") {
+    try { notasPessoais = localStorage.getItem(chaveNotasPessoais) ?? ""; } catch { notasPessoais = ""; }
+  }
+
   pronta = await OBR.scene.isReady();
   caderno = (await OBR.room.getMetadata())[KEY_CADERNO] ?? [];
   await carregarPontos();
@@ -150,5 +344,11 @@ OBR.onReady(async () => {
     pontos = items.filter((i) => KEY in i.metadata);
     render();
   });
-  OBR.player.onChange((p) => { if (p.role !== role) { role = p.role; carregarPontos().then(render); } });
+  OBR.player.onChange((p) => {
+    if (p.role !== role) {
+      role = p.role;
+      aba = role === "GM" ? "pontos" : "caderno";
+      carregarPontos().then(render);
+    }
+  });
 });
