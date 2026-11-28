@@ -1,6 +1,6 @@
 import OBR from "@owlbear-rodeo/sdk";
 import {
-  NS, KEY, KEY_PEDIDOS, KEY_CADERNO, POPOVER_ID, CHANNEL, CHANNEL_RESULT,
+  NS, KEY, KEY_PEDIDOS, KEY_CADERNO, KEY_CADERNO_REMOVIDAS, POPOVER_ID, CHANNEL, CHANNEL_RESULT,
   abrirPopover, pedidosValidos, BASE,
 } from "./shared.js";
 
@@ -26,20 +26,45 @@ async function manter() {
 
       const meta = await OBR.room.getMetadata();
       const atual = meta[KEY_CADERNO] ?? [];
+      const removidas = new Set(meta[KEY_CADERNO_REMOVIDAS] ?? []);
       const mapa = new Map(atual.map((e) => [e.id, e]));
+      const idsExistentes = new Set();
+
       for (const it of pois) {
         const d = it.metadata[KEY];
         for (const p of d.pericias) {
           const eid = `${it.id}:${p.id}`;
-          if (p.descoberta) {
-            mapa.set(eid, { id: eid, ponto: d.titulo, pericia: p.nome, pista: p.pista, ts: mapa.get(eid)?.ts ?? Date.now() });
-          } else {
+          idsExistentes.add(eid);
+          if (removidas.has(eid) || !p.descoberta) {
             mapa.delete(eid);
+            continue;
           }
+
+          const anterior = mapa.get(eid);
+          mapa.set(eid, {
+            ...anterior,
+            id: eid,
+            ponto: d.titulo,
+            pericia: p.nome,
+            pista: p.pista,
+            titulo: anterior?.titulo ?? p.nome ?? d.titulo,
+            categoria: anterior?.categoria ?? "Geral",
+            ts: anterior?.ts ?? Date.now(),
+          });
         }
       }
+
+      // Remove marcadores órfãos quando a perícia correspondente deixa de existir.
+      const removidasValidas = [...removidas].filter((id) => idsExistentes.has(id));
       const novo = [...mapa.values()];
-      if (JSON.stringify(novo) !== JSON.stringify(atual)) await OBR.room.setMetadata({ [KEY_CADERNO]: novo });
+      const mudouCaderno = JSON.stringify(novo) !== JSON.stringify(atual);
+      const mudouRemovidas = JSON.stringify(removidasValidas) !== JSON.stringify(meta[KEY_CADERNO_REMOVIDAS] ?? []);
+      if (mudouCaderno || mudouRemovidas) {
+        await OBR.room.setMetadata({
+          ...(mudouCaderno ? { [KEY_CADERNO]: novo } : {}),
+          ...(mudouRemovidas ? { [KEY_CADERNO_REMOVIDAS]: removidasValidas } : {}),
+        });
+      }
     } while (refazer);
   } finally {
     rodando = false;
@@ -93,7 +118,7 @@ OBR.onReady(async () => {
     const [it] = await OBR.scene.items.getItems([itemId]);
     const d = it?.metadata[KEY];
     const p = d?.pericias.find((x) => x.id === periciaId);
-    if (!p) return;
+    if (!p || p.visivel === false) return;
 
     await OBR.scene.items.updateItems([itemId], (its) => {
       const x = its[0];
