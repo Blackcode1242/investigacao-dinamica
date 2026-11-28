@@ -1,6 +1,6 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
-import { KEY, POPOVER_ID, CHANNEL, PERICIAS, aplicarTema, novaPericia, pedidosValidos, resolver } from "./shared.js";
+import { KEY, POPOVER_ID, CHANNEL, aplicarTema, novaPericia, pedidosValidos, resolver } from "./shared.js";
 import { h, icon, debounce, cabecalho, pill } from "./ui.js";
 
 const itemId = new URLSearchParams(location.search).get("id");
@@ -94,7 +94,7 @@ function cartaoPericia(p, reqs) {
   const ligados = new Set(p.revela ?? []);
 
   const nome = ligarTexto(
-    h("input", { type: "text", list: "sugestoes-pericias", value: p.nome, placeholder: "Perícia", maxlength: 40 }),
+    h("input", { type: "text", value: p.nome, placeholder: "Digite o nome da perícia", maxlength: 60 }),
     (v) => editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.nome = v; })
   );
   const dt = ligarTexto(
@@ -105,6 +105,19 @@ function cartaoPericia(p, reqs) {
       editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.dt = n; });
     }
   );
+  const visibilidade = h("label", { class: "visibility-toggle" },
+    h("input", {
+      type: "checkbox",
+      checked: p.visivel !== false,
+      onChange: (e) => editar((x) => {
+        const q = x.pericias.find((y) => y.id === p.id);
+        if (q) q.visivel = e.target.checked;
+      }),
+    }),
+    h("span", {}, "Disponível para os jogadores"),
+    h("span", { class: "muted small" }, "Controla apenas a lista de perícias, não a visibilidade do ponto.")
+  );
+
   const pista = ligarTexto(
     h("textarea", { rows: 2, placeholder: "O que o grupo descobre ao passar no teste…" }, ""),
     (v) => editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.pista = v; })
@@ -162,6 +175,7 @@ function cartaoPericia(p, reqs) {
         onClick: () => editar((x) => { x.pericias = x.pericias.filter((y) => y.id !== p.id); }),
       }, icon("trash", 15))
     ),
+    visibilidade,
     pista,
     revela,
     ...pedidosUI,
@@ -223,7 +237,8 @@ async function pedir(p) {
 function corpoJogador(d) {
   const meus = pedidosValidos(item).filter((r) => r.jogador === meuNome).map((r) => r.periciaId);
 
-  const linhas = d.pericias.map((p) => {
+  const visiveis = (d.pericias ?? []).filter((p) => p.visivel !== false);
+  const linhas = visiveis.map((p) => {
     if (p.descoberta) {
       return h("div", { class: "card pericia descoberta" },
         h("div", { class: "pericia-top" }, h("strong", {}, p.nome), pill("ok", "Descoberta", "check")),
@@ -251,7 +266,7 @@ function corpoJogador(d) {
     d.descricao
       ? h("p", { class: "texto" }, d.descricao)
       : h("p", { class: "muted" }, "Nada de especial à primeira vista."),
-    d.pericias.length
+    visiveis.length
       ? [h("div", { class: "sec" }, h("h3", {}, "Como investigar")), ...linhas]
       : h("p", { class: "muted small" }, "Não há mais nada para investigar aqui."),
   ];
@@ -279,10 +294,7 @@ function montar() {
   return h("div", { class: "shell" },
     cabecalho("Ponto de interesse", sub,
       h("button", { class: "btn-icon", title: "Fechar", onClick: fechar }, icon("x", 16))),
-    h("main", { class: "scroll" },
-      gm ? corpoGM(d, pedidos) : corpoJogador(d),
-      h("datalist", { id: "sugestoes-pericias" }, PERICIAS.map((n) => h("option", { value: n })))
-    ),
+    h("main", { class: "scroll" }, gm ? corpoGM(d, pedidos) : corpoJogador(d)),
     gm ? rodapeGM() : previa ? rodapePrevia() : null
   );
 }
