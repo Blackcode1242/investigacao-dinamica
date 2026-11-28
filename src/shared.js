@@ -7,18 +7,10 @@ export const NS = "com.coruja.pontos-de-interesse";
 export const KEY = `${NS}/poi`; // dados do ponto (metadados do item)
 export const KEY_PEDIDOS = `${NS}/pedidos`; // pedidos de teste pendentes (metadados do item)
 export const KEY_CADERNO = `${NS}/caderno`; // caderno de pistas (metadados da sala)
+export const KEY_CADERNO_REMOVIDAS = `${NS}/caderno-removidas`; // pistas removidas do caderno compartilhado
 export const POPOVER_ID = `${NS}/popover`;
 export const CHANNEL = `${NS}/pedido`; // jogador -> mestre
 export const CHANNEL_RESULT = `${NS}/resultado`; // mestre -> todos
-
-// Sugestões (o mestre também pode digitar qualquer outro nome)
-export const PERICIAS = [
-  "Acrobacia", "Adestramento", "Artes", "Atletismo", "Atualidades", "Ciências",
-  "Crime", "Diplomacia", "Enganação", "Fortitude", "Furtividade", "Iniciativa",
-  "Intimidação", "Intuição", "Investigação", "Luta", "Medicina", "Ocultismo",
-  "Percepção", "Pilotagem", "Pontaria", "Profissão", "Reflexos", "Religião",
-  "Sobrevivência", "Tática", "Tecnologia", "Vontade",
-];
 
 /* ---------- Modelo de dados ---------- */
 
@@ -26,6 +18,7 @@ export function novaPericia() {
   return {
     id: crypto.randomUUID(),
     nome: "Investigação",
+    visivel: true, // compatibilidade: perícias antigas continuam visíveis
     dt: 15,
     pista: "",
     descoberta: false,
