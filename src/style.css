@@ -181,3 +181,187 @@ details.revela summary:hover { color: var(--fg); }
 .nota { padding: 9px 10px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--acc); border-radius: 8px; }
 .nota-pericia { margin-bottom: 3px; font-size: 11px; font-weight: 600; color: var(--acc); }
 .nota p { margin: 0; white-space: pre-wrap; }
+
+
+/* Campos adicionais, categorias e pesquisa */
+input[type=search], select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+select:focus, input[type=search]:focus {
+  outline: none;
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px var(--acc-soft);
+}
+select option { color: #f4f4f5; background: #24242b; }
+.row.wrap { flex-wrap: wrap; }
+
+/* Blocos de configuração do ponto */
+.config-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.config-heading {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.switch-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  cursor: pointer;
+}
+.switch-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.switch-copy strong { font-size: 12.5px; font-weight: 650; }
+.switch-copy small { color: var(--fg2); font-size: 11px; line-height: 1.35; }
+.switch-line input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+.switch-visual {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 21px;
+  border-radius: 99px;
+  background: var(--line);
+  transition: background .15s;
+}
+.switch-visual::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--fg2);
+  transition: transform .15s, background .15s;
+}
+.switch-line input:checked + .switch-visual { background: var(--acc); }
+.switch-line input:checked + .switch-visual::after {
+  transform: translateX(15px);
+  background: var(--acc-fg);
+}
+.switch-line input:focus-visible + .switch-visual { outline: 2px solid var(--acc); outline-offset: 3px; }
+
+/* Editor de perícias e descobertas graduais */
+.pericia-editor { gap: 11px; }
+.pericia-editor-head { display: flex; align-items: center; gap: 6px; }
+.clues-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+.clues-heading > div { display: flex; flex-direction: column; gap: 2px; }
+.clues-heading strong { font-size: 12px; }
+.clues-heading small { color: var(--fg2); font-size: 11px; line-height: 1.3; }
+.clue-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.clue-editor-top { display: flex; align-items: center; gap: 7px; }
+.clue-order { flex: 1; color: var(--fg2); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.clue-fields { align-items: end; }
+.clue-fields .field { gap: 4px; }
+.dt-input { width: 70px !important; text-align: center; }
+.danger-icon { color: var(--bad); }
+.danger-icon:hover { color: var(--bad); background: var(--bad-soft); }
+.danger-icon:disabled { opacity: .28; cursor: not-allowed; }
+.resultado-input { width: 112px !important; min-width: 95px; padding: 6px 8px !important; }
+.pedido-resultado { flex-wrap: wrap; }
+.pedido-resultado .pedido-txt { flex: 1 1 100%; }
+.pedido-resultado .btn { margin-left: auto; }
+.pedido-acao {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card2);
+}
+.pedido-acao > div { display: flex; flex-direction: column; gap: 2px; }
+.pedido-acao strong { font-size: 12px; }
+.pedido-acao small { color: var(--fg2); font-size: 11px; }
+
+/* Ações disponíveis aos jogadores */
+.action-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.action-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.action-button { min-height: 40px; }
+.exam-status {
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--fg2);
+  background: var(--card);
+  font-size: 12px;
+}
+.exam-status.denied { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.player-skill { gap: 10px; }
+.revealed-clue {
+  padding: 8px 10px;
+  border-left: 3px solid var(--ok);
+  border-radius: 6px;
+  background: var(--ok-soft);
+}
+.revealed-clue strong { display: block; margin-bottom: 3px; font-size: 12px; }
+.revealed-clue p { margin: 0; white-space: pre-wrap; }
+
+/* Caderno com filtros, categoria e ações por pista */
+.caderno-filtros {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(115px, .55fr);
+  align-items: end;
+  gap: 8px;
+}
+.filtro-categoria { min-width: 0; }
+.caderno-contagem { color: var(--fg2); font-size: 11px; text-align: right; }
+.notas-lista { display: flex; flex-direction: column; gap: 9px; }
+.nota { display: flex; flex-direction: column; gap: 6px; }
+.nota-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nota-origem {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg2);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nota-actions { display: flex; align-items: center; gap: 2px; }
+.nota-titulo { font-size: 13px; line-height: 1.35; }
+.nota p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
