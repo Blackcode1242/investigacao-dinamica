@@ -65,7 +65,7 @@ function campoTexto(valor, placeholder, salvar, extra = {}) {
 }
 
 function campoArea(valor, placeholder, salvar, rows = 2) {
-  const el = ligarTexto(h("textarea", { rows, placeholder }, ""));
+  const el = ligarTexto(h("textarea", { rows, placeholder }, ""), salvar);
   el.value = valor ?? "";
   return el;
 }
@@ -161,12 +161,6 @@ function cartaoPista(p, pista, indice, total) {
   const descricao = campoArea(pista.descricao ?? pista.pista, "O que os personagens descobrem ao alcançar esta DT…", (v) =>
     editarPista(p.id, pista.id, (x) => { x.descricao = v; }),
     3
-  );
-  descricao.addEventListener("input", debounce(() => {
-    editarPista(p.id, pista.id, (x) => { x.descricao = descricao.value; });
-  }, 350));
-  descricao.addEventListener("change", () =>
-    editarPista(p.id, pista.id, (x) => { x.descricao = descricao.value; })
   );
 
   const categoria = h("select", {
