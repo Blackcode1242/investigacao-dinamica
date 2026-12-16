@@ -50,6 +50,7 @@ export function prepararPericiaParaEdicao(pericia) {
     delete pericia.bloqueada;
   }
   pericia.visivel ??= true;
+  pericia.tentativaConcluida ??= Boolean(pericia.descoberta || pericia.bloqueada);
   pericia.revela ??= [];
   return pericia;
 }
@@ -59,6 +60,7 @@ export function novaPericia() {
     id: crypto.randomUUID(),
     nome: "",
     visivel: true,
+    tentativaConcluida: false,
     revela: [],
     pistas: [novaPista(15)],
   };
@@ -206,7 +208,7 @@ export function pedidosValidos(item) {
   if (!d) return [];
   return (item.metadata[KEY_PEDIDOS] ?? []).filter((r) => {
     const p = d.pericias?.find((x) => x.id === r.periciaId);
-    return p && p.visivel !== false && obterPistas(p).some((pista) => !pista.descoberta);
+    return p && p.visivel !== false && !p.tentativaConcluida && obterPistas(p).some((pista) => !pista.descoberta);
   });
 }
 
@@ -238,6 +240,7 @@ export async function resolver(itemId, periciaId, pedidoId, resultado) {
     const p = x.metadata[KEY].pericias.find((y) => y.id === periciaId);
     if (!p) return;
     prepararPericiaParaEdicao(p);
+    p.tentativaConcluida = true;
     for (const pista of p.pistas) {
       const dt = Number(pista.dt) || 15;
       if (!pista.descoberta && valor >= dt) {
