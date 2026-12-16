@@ -28,7 +28,7 @@ async function manter() {
         const dados = item.metadata[KEY];
         for (const pericia of dados.pericias ?? []) {
           for (const pista of obterPistas(pericia)) {
-            const legado = !Array.isArray(pericia.pistas);
+            const legado = !Array.isArray(pericia.pistas) || pista.id === pericia.id;
             const id = legado
               ? `${item.id}:${pericia.id}`
               : `${item.id}:${pericia.id}:${pista.id}`;
