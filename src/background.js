@@ -22,6 +22,7 @@ async function manter() {
 
       const meta = await OBR.room.getMetadata();
       const removidas = new Set(meta[KEY_CADERNO_REMOVIDAS] ?? []);
+      const antigas = new Map((meta[KEY_CADERNO] ?? []).map((p) => [p.id, p]));
       const caderno = [];
 
       for (const item of pontos) {
@@ -43,7 +44,7 @@ async function manter() {
               descricao,
               pista: descricao,
               categoria: pista.categoria || "Objeto",
-              ts: pista.ts || Date.now(),
+              ts: pista.ts || antigas.get(id)?.ts || Date.now(),
             });
           }
         }
