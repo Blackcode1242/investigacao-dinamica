@@ -1,7 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
 import {
-  KEY, KEY_CADERNO, KEY_CADERNO_REMOVIDAS, CATEGORIAS,
+  KEY, KEY_CADERNO, KEY_CADERNO_REMOVIDAS, KEY_ACAO_PEDIDOS, CATEGORIAS,
   aplicarTema, criarPonto, focar, irParaPonto, pedidosValidos, obterPistas,
 } from "./shared.js";
 import { h, icon, cabecalho, pill } from "./ui.js";
@@ -79,7 +79,7 @@ function linhaPonto(item) {
   const pistas = (dados.pericias ?? []).flatMap((p) => obterPistas(p));
   const totalDescobertas = pistas.filter((p) => p.descoberta).length;
   const pendenciasPericia = pedidosValidos(item).length;
-  const pendenciasAcao = (item.metadata["com.coruja.pontos-de-interesse/pedidos-acoes"] ?? [])
+  const pendenciasAcao = (item.metadata[KEY_ACAO_PEDIDOS] ?? [])
     .filter((p) => p.status === "pendente").length;
   const pend = pendenciasPericia + pendenciasAcao;
 
@@ -222,7 +222,7 @@ function render() {
   const atual = mestre ? aba : "caderno";
   const pendentes = pontos.reduce((s, item) =>
     s + pedidosValidos(item).length +
-    (item.metadata["com.coruja.pontos-de-interesse/pedidos-acoes"] ?? []).filter((p) => p.status === "pendente").length, 0);
+    (item.metadata[KEY_ACAO_PEDIDOS] ?? []).filter((p) => p.status === "pendente").length, 0);
 
   let sub = "Seu caderno de pistas";
   if (mestre) sub = pendentes
