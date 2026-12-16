@@ -21,6 +21,7 @@ let primeiraVez = true;
 let renderPendente = false;
 const abertos = new Set();
 const enviados = new Set();
+const pedidosObservados = new Set();
 
 const fechar = () => fecharPonto().catch(() => {});
 const aviso = (mensagem, tipo = "INFO") => OBR.notification.show(mensagem, tipo);
@@ -406,6 +407,9 @@ async function pedirPericia(p) {
       itemId, periciaId: p.id, jogador: meuNome, jogadorId: meuId,
     }, { destination: "REMOTE" });
     aviso(`Pedido enviado: ${p.nome}. Aguarde o mestre.`, "INFO");
+    setTimeout(() => {
+      if (enviados.has(p.id) && !pedidosObservados.has(p.id)) { enviados.delete(p.id); render(); }
+    }, 15000);
   } catch {
     enviados.delete(p.id);
     render();
@@ -602,7 +606,20 @@ OBR.onReady(async () => {
     const atualizado = items.find((i) => i.id === itemId);
     if (!atualizado || !atualizado.metadata?.[KEY]) { fechar(); return; }
     item = atualizado;
-    if (role === "GM") outros = items.filter((i) => KEY in i.metadata && i.id !== itemId);
+    if (role === "GM") {
+      outros = items.filter((i) => KEY in i.metadata && i.id !== itemId);
+    } else {
+      const ativos = new Set(pedidosValidos(atualizado)
+        .filter((r) => r.jogadorId === meuId || (!r.jogadorId && r.jogador === meuNome))
+        .map((r) => r.periciaId));
+      for (const id of ativos) pedidosObservados.add(id);
+      for (const id of [...pedidosObservados]) {
+        if (!ativos.has(id)) {
+          pedidosObservados.delete(id);
+          enviados.delete(id);
+        }
+      }
+    }
     render();
   });
 
