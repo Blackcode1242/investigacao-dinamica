@@ -1,6 +1,11 @@
 import OBR from "@owlbear-rodeo/sdk";
 import "./style.css";
-import { KEY, POPOVER_ID, CHANNEL, PERICIAS, aplicarTema, novaPericia, pedidosValidos, resolver } from "./shared.js";
+import {
+  KEY, KEY_PEDIDOS, KEY_ACAO_PEDIDOS, POPOVER_ID, CHANNEL, CHANNEL_ACTION,
+  CATEGORIAS, aplicarTema, novaPericia, novaPista, obterPistas,
+  prepararPericiaParaEdicao, pedidosValidos, resolver, decidirExaminar,
+  abrirObservacao, fecharPonto,
+} from "./shared.js";
 import { h, icon, debounce, cabecalho, pill } from "./ui.js";
 
 const itemId = new URLSearchParams(location.search).get("id");
@@ -8,31 +13,46 @@ const app = document.getElementById("app");
 
 let role = "PLAYER";
 let meuNome = "Jogador";
-let item = null; // o ponto exibido
-let outros = []; // os demais pontos (para ligar pistas entre si)
-let previa = false; // mestre vendo "como jogador"
+let meuId = "";
+let item = null;
+let outros = [];
+let previa = false;
 let primeiraVez = true;
 let renderPendente = false;
-const abertos = new Set(); // perícias com "revelar pontos" aberto
-const enviados = new Set(); // pedidos que acabei de enviar (resposta otimista)
+const abertos = new Set();
+const enviados = new Set();
 
-const fechar = () => OBR.popover.close(POPOVER_ID);
+const fechar = () => fecharPonto().catch(() => {});
+const aviso = (mensagem, tipo = "INFO") => OBR.notification.show(mensagem, tipo);
 
-/* Toda edição altera só o campo tocado, direto no dado mais recente do item.
-   Assim nunca sobrescrevemos pedidos/resultados que chegaram enquanto o mestre digitava. */
 function editar(fn) {
   return OBR.scene.items.updateItems([itemId], (its) => {
-    const d = its[0]?.metadata[KEY];
-    if (d) fn(d, its[0]);
+    const dados = its[0]?.metadata?.[KEY];
+    if (dados) fn(dados, its[0]);
+  });
+}
+
+function editarPericia(periciaId, fn) {
+  editar((dados) => {
+    const p = dados.pericias?.find((x) => x.id === periciaId);
+    if (!p) return;
+    prepararPericiaParaEdicao(p);
+    fn(p);
+  });
+}
+
+function editarPista(periciaId, pistaId, fn) {
+  editarPericia(periciaId, (p) => {
+    const pista = p.pistas.find((x) => x.id === pistaId);
+    if (pista) fn(pista);
   });
 }
 
 const campoFocado = () => {
-  const a = document.activeElement;
-  return !!a && app.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName);
+  const el = document.activeElement;
+  return Boolean(el && app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 };
 
-/* Salva enquanto digita (com pausa) e ao sair do campo */
 function ligarTexto(el, salvar) {
   const lento = debounce(() => salvar(el.value), 350);
   el.addEventListener("input", lento);
@@ -40,16 +60,258 @@ function ligarTexto(el, salvar) {
   return el;
 }
 
-/* ================= Visão do MESTRE ================= */
+function campoTexto(valor, placeholder, salvar, extra = {}) {
+  return ligarTexto(h("input", { type: "text", value: valor ?? "", placeholder, ...extra }), salvar);
+}
+
+function campoArea(valor, placeholder, salvar, rows = 2) {
+  const el = ligarTexto(h("textarea", { rows, placeholder }, ""));
+  el.value = valor ?? "";
+  return el;
+}
+
+/* ================= Configuração do MESTRE ================= */
+
+function alternador(rotulo, marcado, aoMudar, descricao = "") {
+  return h("label", { class: "switch-line" },
+    h("span", { class: "switch-copy" },
+      h("strong", {}, rotulo),
+      descricao ? h("small", {}, descricao) : null
+    ),
+    h("input", { type: "checkbox", checked: Boolean(marcado), onChange: (e) => aoMudar(e.target.checked) }),
+    h("span", { class: "switch-visual" })
+  );
+}
+
+function salvarAcao(campo, valor) {
+  editar((d) => {
+    d.acoes ??= { ativadas: false, interagir: true, examinar: true, observar: false };
+    d.acoes[campo] = valor;
+  });
+}
+
+function configurarObservacao(d) {
+  const obs = d.observacao ?? {};
+  const imagem = campoTexto(obs.imagem, "https://… ou imagem da biblioteca", (v) =>
+    editar((x) => { x.observacao ??= {}; x.observacao.imagem = v.trim(); }),
+    { maxlength: 2000 }
+  );
+  const titulo = campoTexto(obs.titulo, "Ex.: O interior do mausoléu", (v) =>
+    editar((x) => { x.observacao ??= {}; x.observacao.titulo = v; }),
+    { maxlength: 100 }
+  );
+  const legenda = campoTexto(obs.legenda, "Texto opcional abaixo da imagem", (v) =>
+    editar((x) => { x.observacao ??= {}; x.observacao.legenda = v; }),
+    { maxlength: 180 }
+  );
+  const efeito = h("select", {
+    value: obs.efeito ?? "foco",
+    onChange: (e) => editar((x) => { x.observacao ??= {}; x.observacao.efeito = e.target.value; }),
+  },
+    h("option", { value: "foco" }, "Foco cinematográfico"),
+    h("option", { value: "fade" }, "Aparecimento suave"),
+    h("option", { value: "nenhum" }, "Sem animação")
+  );
+
+  const escolher = h("button", {
+    class: "btn btn-sm",
+    onClick: async () => {
+      try {
+        const imagens = await OBR.assets.downloadImages(false);
+        const url = imagens?.[0]?.image?.url;
+        if (!url) { aviso("Nenhuma imagem foi selecionada.", "WARNING"); return; }
+        editar((x) => { x.observacao ??= {}; x.observacao.imagem = url; });
+        aviso("Imagem da biblioteca adicionada à ação Observar.", "SUCCESS");
+      } catch (e) {
+        aviso(`Não foi possível abrir a biblioteca: ${e?.message ?? e}`, "ERROR");
+      }
+    },
+  }, icon("image", 14), "Escolher da biblioteca");
+
+  const previaCena = h("button", {
+    class: "btn btn-sm btn-ghost",
+    disabled: !obs.imagem,
+    onClick: () => abrirObservacao(obs).catch((e) => aviso(e.message, "ERROR")),
+  }, icon("eye", 14), "Pré-visualizar");
+
+  return h("section", { class: "config-bloco" },
+    h("div", { class: "config-heading" }, "Cena da ação Observar"),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Imagem"), imagem),
+    h("div", { class: "row wrap" }, escolher, previaCena),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Título opcional"), titulo),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Legenda opcional"), legenda),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Efeito de entrada"), efeito),
+    h("p", { class: "muted small" }, "A cena abre em uma janela central em tela cheia. A imagem escolhida não é copiada para a extensão; ela é exibida a partir do endereço salvo.")
+  );
+}
+
+function cartaoPista(p, pista, indice, total) {
+  const dt = ligarTexto(
+    h("input", { type: "number", min: 0, max: 999, value: Number(pista.dt) || 15, class: "dt-input" }),
+    (v) => {
+      const n = Number.parseInt(v, 10);
+      if (Number.isNaN(n)) return;
+      editarPista(p.id, pista.id, (x) => { x.dt = Math.max(0, Math.min(999, n)); });
+    }
+  );
+  const titulo = campoTexto(pista.titulo, "Título da descoberta (opcional)", (v) =>
+    editarPista(p.id, pista.id, (x) => { x.titulo = v; }),
+    { maxlength: 100 }
+  );
+  const descricao = campoArea(pista.descricao ?? pista.pista, "O que os personagens descobrem ao alcançar esta DT…", (v) =>
+    editarPista(p.id, pista.id, (x) => { x.descricao = v; }),
+    3
+  );
+  descricao.addEventListener("input", debounce(() => {
+    editarPista(p.id, pista.id, (x) => { x.descricao = descricao.value; });
+  }, 350));
+  descricao.addEventListener("change", () =>
+    editarPista(p.id, pista.id, (x) => { x.descricao = descricao.value; })
+  );
+
+  const categoria = h("select", {
+    value: pista.categoria ?? "Objeto",
+    onChange: (e) => editarPista(p.id, pista.id, (x) => { x.categoria = e.target.value; }),
+  }, CATEGORIAS.map((c) => h("option", { value: c }, c)));
+
+  return h("article", { class: "clue-editor" },
+    h("div", { class: "clue-editor-top" },
+      h("span", { class: "clue-order" }, `Descoberta ${indice + 1}`),
+      pista.descoberta ? pill("ok", "Já descoberta", "check") : pill("acc", "Não descoberta", "lock"),
+      h("button", {
+        class: "btn-icon danger-icon",
+        title: "Remover esta descoberta",
+        disabled: total < 2,
+        onClick: () => editarPericia(p.id, (x) => { x.pistas = x.pistas.filter((y) => y.id !== pista.id); }),
+      }, icon("trash", 14))
+    ),
+    h("div", { class: "row clue-fields" },
+      h("label", { class: "dt" }, h("span", { class: "dt-lbl" }, "DT"), dt),
+      h("label", { class: "field grow" }, h("span", { class: "lbl" }, "Categoria"), categoria)
+    ),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Título"), titulo),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Descrição da pista"), descricao)
+  );
+}
+
+function cartaoPericia(p, reqs) {
+  const nome = campoTexto(p.nome, "Nome livre da perícia ou abordagem", (v) =>
+    editarPericia(p.id, (x) => { x.nome = v; }),
+    { maxlength: 60 }
+  );
+  const visivel = alternador(
+    "Disponível aos jogadores",
+    p.visivel !== false,
+    (v) => editarPericia(p.id, (x) => { x.visivel = v; }),
+    "Desative para ocultar completamente esta abordagem na interface dos jogadores."
+  );
+
+  const ligados = new Set(p.revela ?? []);
+  const revela = h("details", { class: "revela", open: abertos.has(p.id) },
+    h("summary", {}, icon("pin", 13),
+      ligados.size ? `Revela ${ligados.size} ponto(s) ao descobrir` : "Revelar outros pontos ao descobrir"),
+    outros.length
+      ? h("div", { class: "chips" }, outros.map((o) => {
+          const ativo = ligados.has(o.id);
+          return h("label", { class: `chip ${ativo ? "on" : ""}` },
+            h("input", {
+              type: "checkbox",
+              checked: ativo,
+              onChange: (e) => {
+                const marcar = e.target.checked;
+                editarPericia(p.id, (x) => {
+                  const ids = new Set(x.revela ?? []);
+                  if (marcar) ids.add(o.id); else ids.delete(o.id);
+                  x.revela = [...ids];
+                });
+              },
+            }),
+            o.metadata[KEY].titulo || "Sem título"
+          );
+        }))
+      : h("p", { class: "muted small" }, "Crie outros pontos para ligá-los a esta descoberta.")
+  );
+  revela.addEventListener("toggle", () => (revela.open ? abertos.add(p.id) : abertos.delete(p.id)));
+
+  const pistas = [...obterPistas(p)].sort((a, b) => (Number(a.dt) || 15) - (Number(b.dt) || 15));
+  const pedidosUI = reqs.map((r) => {
+    const resultado = h("input", {
+      type: "number", min: 0, max: 999, placeholder: "Resultado do teste", class: "resultado-input",
+    });
+    return h("div", { class: "pedido pedido-resultado" },
+      icon("clock", 14),
+      h("span", { class: "pedido-txt" }, h("strong", {}, r.jogador), " solicitou esta perícia"),
+      resultado,
+      h("button", {
+        class: "btn btn-sm btn-ok",
+        onClick: async () => {
+          if (resultado.value === "") { aviso("Informe o resultado do teste.", "WARNING"); resultado.focus(); return; }
+          try {
+            const total = await resolver(itemId, p.id, r.id, Number(resultado.value));
+            aviso(total ? `${total} nova(s) descoberta(s) liberada(s).` : "O resultado não alcançou a DT de nenhuma pista.", total ? "SUCCESS" : "WARNING");
+          } catch (e) { aviso(e.message, "ERROR"); }
+        },
+      }, "Aplicar")
+    );
+  });
+
+  return h("section", { class: "card pericia-editor" },
+    h("div", { class: "pericia-editor-head" },
+      h("div", { class: "grow" }, nome),
+      h("button", {
+        class: "btn-icon danger-icon",
+        title: "Remover perícia",
+        onClick: () => editar((x) => { x.pericias = x.pericias.filter((y) => y.id !== p.id); }),
+      }, icon("trash", 15))
+    ),
+    visivel,
+    h("div", { class: "clues-heading" },
+      h("div", {}, h("strong", {}, "Descobertas"), h("small", {}, "Cada informação pode exigir um resultado diferente.")),
+      h("button", {
+        class: "btn btn-sm",
+        onClick: () => editarPericia(p.id, (x) => {
+          const maior = Math.max(10, ...x.pistas.map((pi) => Number(pi.dt) || 15));
+          x.pistas.push(novaPista(Math.min(999, maior + 5)));
+        }),
+      }, icon("plus", 13), "Adicionar pista")
+    ),
+    pistas.length
+      ? pistas.map((pi, i) => cartaoPista(p, pi, i, pistas.length))
+      : h("p", { class: "muted small" }, "Nenhuma descoberta cadastrada. Adicione uma pista para esta perícia."),
+    h("div", { class: "sec" }, h("h3", {}, "Pontos relacionados")),
+    revela,
+    ...pedidosUI
+  );
+}
+
+function pedidosDeExame() {
+  const pedidos = (item.metadata[KEY_ACAO_PEDIDOS] ?? []).filter((p) => p.tipo === "examinar");
+  if (!pedidos.length) return null;
+  return h("section", { class: "config-bloco" },
+    h("div", { class: "config-heading" }, "Solicitações de exame"),
+    pedidos.map((p) => h("div", { class: "pedido-acao" },
+      h("div", { class: "grow" },
+        h("strong", {}, p.jogador),
+        h("small", {}, p.status === "aprovado" ? "Autorização concedida" : p.status === "recusado" ? "Pedido recusado" : "Deseja examinar este ponto")
+      ),
+      p.status === "pendente"
+        ? h("button", { class: "btn btn-sm btn-ok", onClick: () => decidirExaminar(itemId, p.id, true) }, "Permitir")
+        : null,
+      p.status !== "recusado"
+        ? h("button", { class: "btn btn-sm btn-ghost", onClick: () => decidirExaminar(itemId, p.id, false) },
+            p.status === "aprovado" ? "Revogar" : "Recusar")
+        : null
+    ))
+  );
+}
 
 function corpoGM(d, pedidos) {
   const visivel = item.visible;
-
   const status = h("div", { class: `status ${visivel ? "on" : "off"}` },
     icon(visivel ? "eye" : "eyeOff", 18),
     h("div", { class: "status-txt" },
-      h("strong", {}, visivel ? "Visível para os jogadores" : "Oculto dos jogadores"),
-      h("span", {}, visivel ? "Eles podem selecionar e investigar." : "Só você enxerga este ponto.")
+      h("strong", {}, visivel ? "Ponto visível no mapa" : "Ponto oculto dos jogadores"),
+      h("span", {}, visivel ? "Os jogadores podem localizar este marcador." : "Somente o mestre pode ver este marcador.")
     ),
     h("button", {
       class: "btn btn-sm",
@@ -57,231 +319,235 @@ function corpoGM(d, pedidos) {
     }, visivel ? "Ocultar" : "Revelar")
   );
 
-  const titulo = ligarTexto(
-    h("input", { type: "text", value: d.titulo, placeholder: "Ex.: Estátua quebrada", maxlength: 80, "data-foco": "1" }),
-    (v) => editar((x, it) => { x.titulo = v; it.name = v || "Ponto de interesse"; })
+  const titulo = campoTexto(d.titulo, "Ex.: Estátua misteriosa", (v) =>
+    editar((x, it) => { x.titulo = v; it.name = v || "Ponto de interesse"; }),
+    { maxlength: 80, "data-foco": "1" }
   );
-  const descricao = ligarTexto(
-    h("textarea", { rows: 3, placeholder: "O que os jogadores veem ou deduzem ao examinar o local…" }, ""),
-    (v) => editar((x) => { x.descricao = v; })
+  const descricao = campoArea(d.descricao, "O que os jogadores percebem ao chegar ao local…", (v) =>
+    editar((x) => { x.descricao = v; }), 3
   );
-  descricao.value = d.descricao;
-  const nota = ligarTexto(
-    h("textarea", { rows: 3, placeholder: "Por que este ponto importa para a história…" }, ""),
-    (v) => editar((x) => { x.notaMestre = v; })
+  const nota = campoArea(d.notaMestre, "Anotações privadas para conduzir a investigação…", (v) =>
+    editar((x) => { x.notaMestre = v; }), 3
   );
-  nota.value = d.notaMestre;
+
+  const acoes = d.acoes ?? { ativadas: false, interagir: true, examinar: true, observar: false };
+  const acoesUI = h("section", { class: "config-bloco" },
+    h("div", { class: "config-heading" }, "Ações disponíveis aos jogadores"),
+    alternador(
+      "Ativar ações neste ponto",
+      acoes.ativadas,
+      (v) => salvarAcao("ativadas", v),
+      "Quando desativado, os jogadores acessam diretamente as perícias visíveis."
+    ),
+    acoes.ativadas
+      ? [
+          alternador("Interagir", acoes.interagir, (v) => salvarAcao("interagir", v), "Envia um aviso ao mestre, sem exigir perícia."),
+          alternador("Examinar", acoes.examinar, (v) => salvarAcao("examinar", v), "O mestre precisa autorizar antes de mostrar as perícias."),
+          alternador("Observar", acoes.observar, (v) => salvarAcao("observar", v), "Abre uma imagem ou handout em tela cheia."),
+          acoes.observar ? configurarObservacao(d) : null,
+        ]
+      : h("p", { class: "muted small" }, "Ative para escolher quais ações ficam disponíveis neste ponto.")
+  );
 
   return [
     status,
     h("label", { class: "field" }, h("span", { class: "lbl" }, "Título"), titulo),
-    h("label", { class: "field" }, h("span", { class: "lbl" }, "Descrição (visível aos jogadores)"), descricao),
-    h("label", { class: "field" },
-      h("span", { class: "lbl" }, icon("lock", 12), "Notas do mestre"), nota),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, "Descrição pública"), descricao),
+    h("label", { class: "field" }, h("span", { class: "lbl" }, icon("lock", 12), "Notas privadas do mestre"), nota),
+    acoesUI,
+    pedidosDeExame(),
     h("div", { class: "sec" },
-      h("h3", {}, "Perícias e pistas"),
+      h("h3", {}, "Perícias e descobertas"),
       h("button", { class: "btn btn-sm", onClick: () => editar((x) => { x.pericias.push(novaPericia()); }) },
-        icon("plus", 13), "Adicionar")
+        icon("plus", 13), "Adicionar perícia")
     ),
-    d.pericias.length
+    d.pericias?.length
       ? d.pericias.map((p) => cartaoPericia(p, pedidos.filter((r) => r.periciaId === p.id)))
-      : h("p", { class: "muted" }, "Sem perícias: este ponto não tem nada para investigar."),
+      : h("p", { class: "muted" }, "Nenhuma perícia cadastrada. Adicione uma abordagem e suas descobertas.")
   ];
 }
 
-function cartaoPericia(p, reqs) {
-  const estado = p.descoberta ? "descoberta" : p.bloqueada ? "bloqueada" : "aberta";
-  const ligados = new Set(p.revela ?? []);
-
-  const nome = ligarTexto(
-    h("input", { type: "text", list: "sugestoes-pericias", value: p.nome, placeholder: "Perícia", maxlength: 40 }),
-    (v) => editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.nome = v; })
-  );
-  const dt = ligarTexto(
-    h("input", { type: "number", min: 1, max: 99, value: p.dt }),
-    (v) => {
-      const n = parseInt(v, 10);
-      if (Number.isNaN(n)) return;
-      editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.dt = n; });
-    }
-  );
-  const pista = ligarTexto(
-    h("textarea", { rows: 2, placeholder: "O que o grupo descobre ao passar no teste…" }, ""),
-    (v) => editar((x) => { const q = x.pericias.find((y) => y.id === p.id); if (q) q.pista = v; })
-  );
-  pista.value = p.pista;
-
-  const revela = h("details", { class: "revela", open: abertos.has(p.id) },
-    h("summary", {},
-      icon("pin", 13),
-      ligados.size
-        ? `Revela ${ligados.size} ponto${ligados.size > 1 ? "s" : ""} ao descobrir`
-        : "Revelar outros pontos ao descobrir"
-    ),
-    outros.length
-      ? h("div", { class: "chips" }, outros.map((o) => {
-          const on = ligados.has(o.id);
-          return h("label", { class: `chip ${on ? "on" : ""}` },
-            h("input", {
-              type: "checkbox",
-              checked: on,
-              onChange: (e) => {
-                const marcado = e.target.checked;
-                editar((x) => {
-                  const q = x.pericias.find((y) => y.id === p.id);
-                  if (!q) return;
-                  const s = new Set(q.revela ?? []);
-                  if (marcado) s.add(o.id); else s.delete(o.id);
-                  q.revela = [...s];
-                });
-              },
-            }),
-            o.metadata[KEY].titulo || "Sem título"
-          );
-        }))
-      : h("p", { class: "muted small" }, "Crie outros pontos para ligá-los a esta pista.")
-  );
-  revela.addEventListener("toggle", () => (revela.open ? abertos.add(p.id) : abertos.delete(p.id)));
-
-  const pedidosUI = reqs.map((r) =>
-    h("div", { class: "pedido" },
-      icon("clock", 14),
-      h("span", { class: "pedido-txt" }, h("strong", {}, r.jogador), " quer testar ", h("span", { class: "muted" }, `(DT ${p.dt})`)),
-      h("button", { class: "btn btn-sm btn-ok", onClick: () => resolver(itemId, p.id, r.jogador, true) }, icon("check", 13), "Passou"),
-      h("button", { class: "btn btn-sm btn-bad", onClick: () => resolver(itemId, p.id, r.jogador, false) }, icon("x", 13), "Falhou")
-    )
-  );
-
-  const resolvida = p.descoberta || p.bloqueada;
-  return h("div", { class: `card pericia ${estado}` },
-    h("div", { class: "row" },
-      h("div", { class: "grow" }, nome),
-      h("label", { class: "dt" }, h("span", { class: "dt-lbl" }, "DT"), dt),
-      h("button", {
-        class: "btn-icon", title: "Remover perícia",
-        onClick: () => editar((x) => { x.pericias = x.pericias.filter((y) => y.id !== p.id); }),
-      }, icon("trash", 15))
-    ),
-    pista,
-    revela,
-    ...pedidosUI,
-    resolvida
-      ? h("div", { class: "row between" },
-          p.descoberta ? pill("ok", "Pista descoberta", "check") : pill("bad", "Jogadores falharam", "x"),
-          h("button", {
-            class: "btn btn-sm btn-ghost",
-            onClick: () => editar((x) => {
-              const q = x.pericias.find((y) => y.id === p.id);
-              if (q) { q.descoberta = false; q.bloqueada = false; }
-            }),
-          }, icon("undo", 13), "Reabrir")
-        )
-      : null
-  );
-}
-
 function rodapeGM() {
-  const excluir = h("button", { class: "btn btn-ghost btn-danger", onClick: async (e) => {
-    const b = e.currentTarget;
-    if (!b.dataset.confirma) {
-      b.dataset.confirma = "1";
-      b.classList.add("armed");
-      b.replaceChildren(icon("trash", 14), "Confirmar exclusão");
-      setTimeout(() => {
-        if (!b.isConnected) return;
-        delete b.dataset.confirma;
-        b.classList.remove("armed");
-        b.replaceChildren(icon("trash", 14), "Excluir");
-      }, 3500);
-      return;
-    }
-    await OBR.scene.items.deleteItems([itemId]);
-    fechar();
-  } }, icon("trash", 14), "Excluir");
+  const excluir = h("button", {
+    class: "btn btn-ghost btn-danger",
+    onClick: async (e) => {
+      const b = e.currentTarget;
+      if (!b.dataset.confirma) {
+        b.dataset.confirma = "1";
+        b.classList.add("armed");
+        b.replaceChildren(icon("trash", 14), "Confirmar exclusão");
+        setTimeout(() => {
+          if (!b.isConnected) return;
+          delete b.dataset.confirma;
+          b.classList.remove("armed");
+          b.replaceChildren(icon("trash", 14), "Excluir ponto");
+        }, 3500);
+        return;
+      }
+      await OBR.scene.items.deleteItems([itemId]);
+      fechar();
+    },
+  }, icon("trash", 14), "Excluir ponto");
 
   return h("footer", { class: "footer" },
-    h("button", { class: "btn btn-ghost", onClick: () => { previa = true; render(); } }, icon("eye", 14), "Ver como jogador"),
+    h("button", { class: "btn btn-ghost", onClick: () => { previa = true; render(); } }, icon("eye", 14), "Prévia do jogador"),
     excluir
   );
 }
 
 /* ================= Visão do JOGADOR ================= */
 
-async function pedir(p) {
+function meuPedidoDeExame(d) {
+  const pedidos = item.metadata[KEY_ACAO_PEDIDOS] ?? [];
+  return [...pedidos].reverse().find((p) =>
+    p.tipo === "examinar" && (p.jogadorId === meuId || (!p.jogadorId && p.jogador === meuNome))
+  );
+}
+
+async function pedirPericia(p) {
   enviados.add(p.id);
   render();
   try {
-    await OBR.broadcast.sendMessage(CHANNEL, { itemId, periciaId: p.id, jogador: meuNome }, { destination: "REMOTE" });
-    OBR.notification.show(`Pedido enviado: ${p.nome}. Aguarde o mestre.`, "INFO");
+    await OBR.broadcast.sendMessage(CHANNEL, {
+      itemId, periciaId: p.id, jogador: meuNome, jogadorId: meuId,
+    }, { destination: "REMOTE" });
+    aviso(`Pedido enviado: ${p.nome}. Aguarde o mestre.`, "INFO");
   } catch {
     enviados.delete(p.id);
     render();
-    OBR.notification.show("Não foi possível enviar o pedido.", "ERROR");
+    aviso("Não foi possível enviar o pedido.", "ERROR");
   }
 }
 
-function corpoJogador(d) {
-  const meus = pedidosValidos(item).filter((r) => r.jogador === meuNome).map((r) => r.periciaId);
+async function pedirAcao(tipo) {
+  try {
+    await OBR.broadcast.sendMessage(CHANNEL_ACTION, {
+      itemId, tipo, jogador: meuNome, jogadorId: meuId,
+    }, { destination: "REMOTE" });
+    if (tipo === "interagir") aviso("O mestre foi avisado de que você deseja interagir com o objeto.", "INFO");
+    else aviso("Solicitação de exame enviada ao mestre.", "INFO");
+  } catch {
+    aviso("Não foi possível enviar a solicitação.", "ERROR");
+  }
+}
 
-  const linhas = d.pericias.map((p) => {
-    if (p.descoberta) {
-      return h("div", { class: "card pericia descoberta" },
-        h("div", { class: "pericia-top" }, h("strong", {}, p.nome), pill("ok", "Descoberta", "check")),
-        h("p", { class: "texto" }, p.pista || "Você notou algo, mas nada além disso.")
+function acoesJogador(d, statusExame) {
+  const config = d.acoes ?? {};
+  if (!config.ativadas) return null;
+
+  const botoes = [];
+  if (config.interagir) {
+    botoes.push(h("button", {
+      class: "btn action-button",
+      disabled: previa,
+      onClick: () => pedirAcao("interagir"),
+    }, icon("hand", 16), "Interagir"));
+  }
+  if (config.examinar && statusExame?.status !== "aprovado") {
+    const pendente = statusExame?.status === "pendente";
+    botoes.push(h("button", {
+      class: "btn btn-pri action-button",
+      disabled: previa || pendente,
+      onClick: () => pedirAcao("examinar"),
+    }, icon("search", 16), pendente ? "Aguardando autorização" : "Examinar"));
+  }
+  if (config.observar && d.observacao?.imagem) {
+    botoes.push(h("button", {
+      class: "btn action-button",
+      onClick: () => abrirObservacao(d.observacao).catch((e) => aviso(e.message, "ERROR")),
+    }, icon("image", 16), "Observar"));
+  }
+  if (!botoes.length) return null;
+  return h("section", { class: "action-panel" },
+    h("div", { class: "sec" }, h("h3", {}, "O que deseja fazer?")),
+    h("div", { class: "action-buttons" }, botoes)
+  );
+}
+
+function corpoJogador(d) {
+  const statusExame = meuPedidoDeExame(d);
+  const exigirAutorizacao = !previa && Boolean(d.acoes?.ativadas && d.acoes?.examinar);
+  const autorizado = previa || !exigirAutorizacao || statusExame?.status === "aprovado";
+  const pedidosAtivos = pedidosValidos(item)
+    .filter((r) => r.jogadorId === meuId || (!r.jogadorId && r.jogador === meuNome))
+    .map((r) => r.periciaId);
+
+  const linhas = (d.pericias ?? [])
+    .filter((p) => p.visivel !== false)
+    .map((p) => {
+      const pistas = obterPistas(p);
+      const descobertas = pistas.filter((x) => x.descoberta);
+      const completa = pistas.length > 0 && descobertas.length === pistas.length;
+      const aguardando = enviados.has(p.id) || pedidosAtivos.includes(p.id);
+
+      return h("article", { class: "card player-skill" },
+        h("div", { class: "pericia-top" },
+          h("div", { class: "pericia-nome" }, icon("search", 15), h("strong", {}, p.nome || "Abordagem")),
+          !completa
+            ? h("button", {
+                class: "btn btn-pri btn-sm",
+                disabled: aguardando || previa,
+                onClick: () => pedirPericia(p),
+              }, aguardando ? [icon("clock", 13), "Aguardando"] : "Investigar")
+            : pill("ok", "Investigação concluída", "check")
+        ),
+        descobertas.map((pista) => h("div", { class: "revealed-clue" },
+          pista.titulo ? h("strong", {}, pista.titulo) : null,
+          h("p", { class: "texto" }, pista.descricao ?? pista.pista ?? "Você notou algo, mas não encontrou mais detalhes.")
+        )),
+        !descobertas.length && !completa
+          ? h("p", { class: "muted small" }, "Ainda há algo a descobrir por esta abordagem.")
+          : null,
+        completa ? null : descobertas.length
+          ? h("p", { class: "muted small" }, "Você pode tentar investigar esta abordagem novamente.")
+          : null
       );
-    }
-    if (p.bloqueada) {
-      return h("div", { class: "card pericia bloqueada" },
-        h("div", { class: "pericia-top" }, h("strong", {}, p.nome), pill("bad", "Sem sucesso", "x")),
-        h("p", { class: "muted small" }, "O grupo não conseguiu nada com esta abordagem.")
-      );
-    }
-    const aguardando = enviados.has(p.id) || meus.includes(p.id);
-    return h("div", { class: "card pericia" },
-      h("div", { class: "pericia-top" },
-        h("div", { class: "pericia-nome" }, icon("search", 15), h("strong", {}, p.nome)),
-        h("button", { class: "btn btn-pri btn-sm", disabled: aguardando || previa, onClick: () => pedir(p) },
-          aguardando ? [icon("clock", 13), "Aguardando"] : "Investigar")
-      )
-    );
-  });
+    });
 
   return [
     h("h2", { class: "poi-title" }, d.titulo || "Ponto de interesse"),
-    d.descricao
-      ? h("p", { class: "texto" }, d.descricao)
-      : h("p", { class: "muted" }, "Nada de especial à primeira vista."),
-    d.pericias.length
-      ? [h("div", { class: "sec" }, h("h3", {}, "Como investigar")), ...linhas]
-      : h("p", { class: "muted small" }, "Não há mais nada para investigar aqui."),
+    d.descricao ? h("p", { class: "texto" }, d.descricao) : h("p", { class: "muted" }, "Nada de especial à primeira vista."),
+    acoesJogador(d, statusExame),
+    exigirAutorizacao && !autorizado
+      ? h("div", { class: `exam-status ${statusExame?.status === "recusado" ? "denied" : ""}` },
+          statusExame?.status === "pendente"
+            ? "A solicitação foi enviada. Aguarde a autorização do mestre."
+            : statusExame?.status === "recusado"
+              ? "O mestre não autorizou o exame. Você pode solicitar novamente."
+              : "Examine o objeto e aguarde a autorização do mestre para investigar."
+        )
+      : null,
+    autorizado
+      ? (linhas.length
+          ? [h("div", { class: "sec" }, h("h3", {}, "Abordagens de investigação")), ...linhas]
+          : h("p", { class: "muted small" }, "Não há abordagens disponíveis neste ponto."))
+      : null
   ];
 }
 
 function rodapePrevia() {
   return h("footer", { class: "footer" },
-    h("span", { class: "muted small" }, "É assim que os jogadores veem."),
+    h("span", { class: "muted small" }, "Prévia da interface dos jogadores."),
     h("button", { class: "btn", onClick: () => { previa = false; render(); } }, "Voltar à edição")
   );
 }
 
-/* ================= Montagem ================= */
+/* ================= Montagem e ciclo de vida ================= */
 
 function montar() {
   const d = item.metadata[KEY];
   const gm = role === "GM" && !previa;
   const pedidos = pedidosValidos(item);
-
   let sub;
-  if (previa) sub = "Prévia: visão do jogador";
-  else if (gm && pedidos.length) sub = h("span", { class: "acc" }, `${pedidos.length} pedido${pedidos.length > 1 ? "s" : ""} aguardando`);
-  else sub = gm ? "Painel do mestre" : "Examinando";
+  if (previa) sub = "Prévia do jogador";
+  else if (gm && pedidos.length) sub = h("span", { class: "acc" }, `${pedidos.length} pedido(s) de perícia aguardando`);
+  else sub = gm ? "Painel do mestre" : "Ponto de interesse";
 
   return h("div", { class: "shell" },
-    cabecalho("Ponto de interesse", sub,
+    cabecalho(d.titulo || "Ponto de interesse", sub,
       h("button", { class: "btn-icon", title: "Fechar", onClick: fechar }, icon("x", 16))),
     h("main", { class: "scroll" },
       gm ? corpoGM(d, pedidos) : corpoJogador(d),
-      h("datalist", { id: "sugestoes-pericias" }, PERICIAS.map((n) => h("option", { value: n })))
     ),
     gm ? rodapeGM() : previa ? rodapePrevia() : null
   );
@@ -289,46 +555,73 @@ function montar() {
 
 function render() {
   if (!item) return;
-  // Não reconstrói a tela enquanto o mestre digita (perderia o foco); refaz ao sair do campo
   if (role === "GM" && !previa && campoFocado()) {
     renderPendente = true;
     return;
   }
   renderPendente = false;
-  const y = app.querySelector(".scroll")?.scrollTop ?? 0;
+  const scrollTop = app.querySelector(".scroll")?.scrollTop ?? 0;
+  const busca = app.querySelector("[data-search]");
+  const buscaValor = busca?.value;
+  const buscaFocada = busca && document.activeElement === busca;
   app.replaceChildren(montar());
   const scroll = app.querySelector(".scroll");
-  if (scroll) scroll.scrollTop = y;
+  if (scroll) scroll.scrollTop = scrollTop;
+  if (buscaValor !== undefined) {
+    const novo = app.querySelector("[data-search]");
+    if (novo) {
+      novo.value = buscaValor;
+      if (buscaFocada) novo.focus();
+    }
+  }
 
   if (primeiraVez) {
     primeiraVez = false;
-    const t = app.querySelector("input[data-foco]");
-    if (t && t.value === "Novo ponto de interesse") { t.focus(); t.select(); }
+    const titulo = app.querySelector("input[data-foco]");
+    if (titulo && titulo.value === "Novo ponto de interesse") { titulo.focus(); titulo.select(); }
   }
 }
 
 OBR.onReady(async () => {
   await aplicarTema();
-  [role, meuNome] = await Promise.all([OBR.player.getRole(), OBR.player.getName()]);
+  [role, meuNome, meuId] = await Promise.all([
+    OBR.player.getRole(),
+    OBR.player.getName(),
+    Promise.resolve(OBR.player.id ?? ""),
+  ]);
 
-  const [it] = await OBR.scene.items.getItems([itemId]);
-  if (!it || !it.metadata[KEY]) {
+  if (!itemId) {
+    app.replaceChildren(h("div", { class: "empty" }, h("p", {}, "Identificador do ponto ausente.")));
+    return;
+  }
+
+  const [atual] = await OBR.scene.items.getItems([itemId]);
+  if (!atual || !atual.metadata?.[KEY]) {
     app.replaceChildren(h("div", { class: "empty" }, icon("search", 28), h("p", {}, "Este ponto não existe mais.")));
     return;
   }
-  item = it;
+  item = atual;
   if (role === "GM") outros = await OBR.scene.items.getItems((i) => KEY in i.metadata && i.id !== itemId);
   render();
 
   OBR.scene.items.onChange((items) => {
-    const atual = items.find((i) => i.id === itemId);
-    if (!atual || !atual.metadata[KEY]) return fechar();
-    item = atual;
+    const atualizado = items.find((i) => i.id === itemId);
+    if (!atualizado || !atualizado.metadata?.[KEY]) { fechar(); return; }
+    item = atualizado;
     if (role === "GM") outros = items.filter((i) => KEY in i.metadata && i.id !== itemId);
     render();
   });
 
+  OBR.player.onChange(async (player) => {
+    if (player.role !== role) {
+      role = player.role;
+      previa = false;
+      outros = role === "GM" ? await OBR.scene.items.getItems((i) => KEY in i.metadata && i.id !== itemId) : [];
+      render();
+    }
+  });
+
   document.addEventListener("focusout", () => {
-    setTimeout(() => { if (renderPendente && !campoFocado()) render(); }, 200);
+    setTimeout(() => { if (renderPendente && !campoFocado()) render(); }, 180);
   });
 });
