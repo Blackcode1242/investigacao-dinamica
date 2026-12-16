@@ -365,3 +365,5 @@ select option { color: #f4f4f5; background: #24242b; }
 .nota-actions { display: flex; align-items: center; gap: 2px; }
 .nota-titulo { font-size: 13px; line-height: 1.35; }
 .nota p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.danger-icon.armed { background: var(--bad); color: #fff; }
