@@ -148,7 +148,7 @@ function configurarObservacao(d) {
 
 function cartaoPista(p, pista, indice, total) {
   const dt = ligarTexto(
-    h("input", { type: "number", min: 0, max: 999, value: Number(pista.dt) || 15, class: "dt-input" }),
+    h("input", { type: "number", min: 1, max: 999, value: Number(pista.dt) || 15, class: "dt-input" }),
     (v) => {
       const n = Number.parseInt(v, 10);
       if (Number.isNaN(n)) return;
