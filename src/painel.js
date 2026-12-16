@@ -15,6 +15,9 @@ let pronta = false;
 let criando = false;
 let termoBusca = "";
 let categoriaFiltro = "Todas";
+let notasPessoais = "";
+let chaveNotasPessoais = "";
+let playerId = "";
 
 const aviso = (msg, tipo = "INFO") => OBR.notification.show(msg, tipo);
 
@@ -223,11 +226,42 @@ function viewCaderno() {
   ];
 }
 
+/* ---------- Anotações particulares do jogador ---------- */
+
+function viewAnotacoes() {
+  const texto = h("textarea", {
+    class: "anotacoes-privadas",
+    rows: 14,
+    value: notasPessoais,
+    placeholder: "Registre teorias, suspeitas, lembretes e informações importantes. Estas notas ficam privadas e não são compartilhadas com o mestre ou os outros jogadores.",
+    "data-preserve-focus": "anotacoes-privadas",
+    onInput: (e) => {
+      notasPessoais = e.target.value;
+      const status = app.querySelector(".status-anotacoes");
+      try {
+        localStorage.setItem(chaveNotasPessoais, notasPessoais);
+        if (status) status.textContent = "Salvo neste navegador e dispositivo.";
+      } catch {
+        if (status) status.textContent = "Não foi possível salvar neste navegador.";
+      }
+    },
+  });
+
+  return [
+    h("div", { class: "private-notes-intro" },
+      h("strong", {}, "Seu caderno particular"),
+      h("p", { class: "hint" }, "Estas anotações são privadas: ficam armazenadas neste navegador, separadas por sala e jogador. Não são sincronizadas entre dispositivos.")
+    ),
+    texto,
+    h("p", { class: "hint status-anotacoes" }, "Salvo automaticamente neste navegador.")
+  ];
+}
+
 /* ---------- Montagem ---------- */
 
 function render() {
   const mestre = role === "GM";
-  const atual = mestre ? aba : "caderno";
+  const atual = mestre ? aba : (aba === "anotacoes" ? "anotacoes" : "caderno");
   const pendentes = pontos.reduce((s, item) =>
     s + pedidosValidos(item).length +
     (item.metadata[KEY_ACAO_PEDIDOS] ?? []).filter((p) => p.status === "pendente").length, 0);
@@ -236,14 +270,19 @@ function render() {
   if (mestre) sub = pendentes
     ? h("span", { class: "acc" }, `${pendentes} solicitação(ões) aguardando`)
     : "Painel do mestre";
+  else if (atual === "anotacoes") sub = "Anotações privadas";
 
-  const tab = (id, nome, quantidade) =>
+  const tab = (id, nome, quantidade = null) =>
     h("button", {
       class: `tab ${aba === id ? "on" : ""}`,
       onClick: () => { aba = id; render(); },
-    }, nome, quantidade ? h("span", { class: "count" }, quantidade) : null);
+    }, nome, quantidade != null ? h("span", { class: "count" }, quantidade) : null);
 
   const scrollTop = app.querySelector(".scroll")?.scrollTop ?? 0;
+  const active = app.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = active?.getAttribute("data-preserve-focus");
+  const selectionStart = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+  const selectionEnd = active && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
   const search = app.querySelector("[data-search]");
   const searchValue = search?.value ?? termoBusca;
   const searchFocused = search && document.activeElement === search;
@@ -251,11 +290,14 @@ function render() {
     h("div", { class: "shell" },
       cabecalho("Investigação", sub,
         h("button", { class: "btn-icon", title: "Fechar", onClick: () => OBR.action.close() }, icon("x", 16))),
-      mestre ? h("nav", { class: "tabs" },
-        tab("pontos", "Pontos", pontos.length),
-        tab("caderno", "Caderno", caderno.length)
-      ) : null,
-      h("main", { class: "scroll" }, atual === "pontos" ? viewPontos() : viewCaderno())
+      h("nav", { class: "tabs" },
+        ...(mestre
+          ? [tab("pontos", "Pontos", pontos.length), tab("caderno", "Caderno", caderno.length)]
+          : [tab("caderno", "Caderno", caderno.length), tab("anotacoes", "Minhas notas")])
+      ),
+      h("main", { class: "scroll" },
+        atual === "pontos" ? viewPontos() : atual === "anotacoes" ? viewAnotacoes() : viewCaderno()
+      )
     )
   );
   const scroll = app.querySelector(".scroll");
@@ -268,6 +310,16 @@ function render() {
       try { novoCampo.setSelectionRange(searchValue.length, searchValue.length); } catch {}
     }
   }
+  if (focusKey) {
+    const next = [...app.querySelectorAll("[data-preserve-focus]")]
+      .find((el) => el.getAttribute("data-preserve-focus") === focusKey);
+    if (next) {
+      next.focus();
+      if (selectionStart != null && typeof next.setSelectionRange === "function") {
+        try { next.setSelectionRange(selectionStart, selectionEnd ?? selectionStart); } catch {}
+      }
+    }
+  }
 }
 
 async function carregarPontos() {
@@ -278,7 +330,15 @@ async function carregarPontos() {
 
 OBR.onReady(async () => {
   await aplicarTema();
-  role = await OBR.player.getRole();
+  const [papel, idJogador] = await Promise.all([OBR.player.getRole(), OBR.player.getId()]);
+  role = papel;
+  playerId = idJogador;
+  aba = role === "GM" ? "pontos" : "caderno";
+  chaveNotasPessoais = `investigacao-dinamica:notas:${encodeURIComponent(OBR.room.id || "sala")}:${encodeURIComponent(playerId)}`;
+  if (role !== "GM") {
+    try { notasPessoais = localStorage.getItem(chaveNotasPessoais) ?? ""; }
+    catch { notasPessoais = ""; }
+  }
   pronta = await OBR.scene.isReady();
   caderno = (await OBR.room.getMetadata())[KEY_CADERNO] ?? [];
   await carregarPontos();
@@ -301,6 +361,11 @@ OBR.onReady(async () => {
   OBR.player.onChange((player) => {
     if (player.role !== role) {
       role = player.role;
+      aba = role === "GM" ? "pontos" : "caderno";
+      if (role !== "GM" && chaveNotasPessoais) {
+        try { notasPessoais = localStorage.getItem(chaveNotasPessoais) ?? ""; }
+        catch { notasPessoais = ""; }
+      }
       carregarPontos().then(render);
     }
   });
