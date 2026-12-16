@@ -68,8 +68,11 @@
       border-color: rgba(255,255,255,.35);
       border-radius: 8px;
       background: rgba(0,0,0,.97);
-      cursor: zoom-out;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
     }
+    #moldura.zoom.arrastando { cursor: grabbing; }
     #imagem {
       display: block;
       max-width: 98vw;
@@ -81,8 +84,9 @@
     #moldura.zoom #imagem {
       max-width: 100%;
       max-height: 100%;
-      transform: scale(1.55);
+      transform: translate(var(--pan-x, 0px), var(--pan-y, 0px)) scale(1.55);
     }
+    #moldura.zoom.arrastando #imagem { transition: none; }
     body[data-efeito="foco"] #imagem { animation: foco 1.8s cubic-bezier(.2,.72,.2,1) both; }
     #legenda {
       max-width: min(88vw, 1000px);
