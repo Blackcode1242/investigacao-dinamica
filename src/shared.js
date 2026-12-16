@@ -208,7 +208,7 @@ export function pedidosValidos(item) {
   if (!d) return [];
   return (item.metadata[KEY_PEDIDOS] ?? []).filter((r) => {
     const p = d.pericias?.find((x) => x.id === r.periciaId);
-    return p && p.visivel !== false && !p.tentativaConcluida && obterPistas(p).some((pista) => !pista.descoberta);
+    return p && p.visivel !== false && !p.tentativaConcluida && !p.bloqueada && obterPistas(p).some((pista) => !pista.descoberta);
   });
 }
 
