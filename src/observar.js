@@ -83,7 +83,6 @@ moldura.addEventListener("pointerdown", (event) => {
 
   moldura.classList.add("arrastando");
   try { moldura.setPointerCapture(event.pointerId); } catch {}
-  event.preventDefault();
 });
 
 moldura.addEventListener("pointermove", (event) => {
