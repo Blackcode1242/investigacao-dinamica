@@ -229,6 +229,13 @@ function cartaoPericia(p, reqs) {
   revela.addEventListener("toggle", () => (revela.open ? abertos.add(p.id) : abertos.delete(p.id)));
 
   const pistas = [...obterPistas(p)].sort((a, b) => (Number(a.dt) || 15) - (Number(b.dt) || 15));
+  const testada = p.tentativaConcluida ?? Boolean(p.descoberta || p.bloqueada);
+  const liberarTentativa = testada && pistas.some((pi) => !pi.descoberta)
+    ? h("button", {
+        class: "btn btn-sm",
+        onClick: () => editarPericia(p.id, (x) => { x.tentativaConcluida = false; x.bloqueada = false; }),
+      }, icon("undo", 13), "Liberar nova tentativa")
+    : null;
   const pedidosUI = reqs.map((r) => {
     const resultado = h("input", {
       type: "number", min: 0, max: 999, placeholder: "Resultado do teste", class: "resultado-input",
@@ -260,6 +267,7 @@ function cartaoPericia(p, reqs) {
       }, icon("trash", 15))
     ),
     visivel,
+    testada ? h("div", { class: "row between" }, pill("ok", "Teste resolvido", "check"), liberarTentativa) : null,
     h("div", { class: "clues-heading" },
       h("div", {}, h("strong", {}, "Descobertas"), h("small", {}, "Cada informação pode exigir um resultado diferente.")),
       h("button", {
@@ -475,7 +483,8 @@ function corpoJogador(d) {
     .map((p) => {
       const pistas = obterPistas(p);
       const descobertas = pistas.filter((x) => x.descoberta);
-      const completa = pistas.length > 0 && descobertas.length === pistas.length;
+      const testada = p.tentativaConcluida ?? Boolean(p.descoberta || p.bloqueada);
+      const completa = testada || (pistas.length > 0 && descobertas.length === pistas.length);
       const aguardando = enviados.has(p.id) || pedidosAtivos.includes(p.id);
 
       return h("article", { class: "card player-skill" },
@@ -493,11 +502,8 @@ function corpoJogador(d) {
           pista.titulo ? h("strong", {}, pista.titulo) : null,
           h("p", { class: "texto" }, pista.descricao ?? pista.pista ?? "Você notou algo, mas não encontrou mais detalhes.")
         )),
-        !descobertas.length && !completa
-          ? h("p", { class: "muted small" }, "Ainda há algo a descobrir por esta abordagem.")
-          : null,
-        completa ? null : descobertas.length
-          ? h("p", { class: "muted small" }, "Você pode tentar investigar esta abordagem novamente.")
+        testada && !descobertas.length
+          ? h("p", { class: "muted small" }, "Nenhuma nova informação foi encontrada.")
           : null
       );
     });
