@@ -20,19 +20,21 @@ const aviso = (msg, tipo = "INFO") => OBR.notification.show(msg, tipo);
 
 async function copiarTexto(texto) {
   try {
+    let copiado = false;
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(texto);
-    } else {
+      try { await navigator.clipboard.writeText(texto); copiado = true; } catch {}
+    }
+    if (!copiado) {
       const campo = document.createElement("textarea");
       campo.value = texto;
       campo.style.position = "fixed";
       campo.style.opacity = "0";
       document.body.append(campo);
       campo.select();
-      const ok = document.execCommand("copy");
+      copiado = document.execCommand("copy");
       campo.remove();
-      if (!ok) throw new Error("O navegador não permitiu copiar.");
     }
+    if (!copiado) throw new Error("O navegador não permitiu copiar.");
     aviso("Pista copiada para a área de transferência.", "SUCCESS");
   } catch (e) {
     aviso(`Não foi possível copiar: ${e?.message ?? e}`, "ERROR");
@@ -149,6 +151,12 @@ function cartaoNota(nota) {
             b.dataset.confirma = "1";
             b.title = "Clique novamente para confirmar";
             b.classList.add("armed");
+            setTimeout(() => {
+              if (!b.isConnected) return;
+              delete b.dataset.confirma;
+              b.title = "Remover do caderno compartilhado";
+              b.classList.remove("armed");
+            }, 3500);
             return;
           }
           removerDoCaderno(nota.id);
