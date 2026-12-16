@@ -105,15 +105,6 @@ function configurarObservacao(d) {
     editar((x) => { x.observacao ??= {}; x.observacao.legenda = v; }),
     { maxlength: 180 }
   );
-  const efeito = h("select", {
-    value: obs.efeito ?? "foco",
-    onChange: (e) => editar((x) => { x.observacao ??= {}; x.observacao.efeito = e.target.value; }),
-  },
-    h("option", { value: "foco" }, "Foco cinematográfico"),
-    h("option", { value: "fade" }, "Aparecimento suave"),
-    h("option", { value: "nenhum" }, "Sem animação")
-  );
-
   const escolher = h("button", {
     class: "btn btn-sm",
     onClick: async () => {
@@ -141,7 +132,6 @@ function configurarObservacao(d) {
     h("div", { class: "row wrap" }, escolher, previaCena),
     h("label", { class: "field" }, h("span", { class: "lbl" }, "Título opcional"), titulo),
     h("label", { class: "field" }, h("span", { class: "lbl" }, "Legenda opcional"), legenda),
-    h("label", { class: "field" }, h("span", { class: "lbl" }, "Efeito de entrada"), efeito),
     h("p", { class: "muted small" }, "A cena abre em uma janela central em tela cheia. A imagem escolhida não é copiada para a extensão; ela é exibida a partir do endereço salvo.")
   );
 }
