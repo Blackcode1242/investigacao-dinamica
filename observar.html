@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
   <title>Observar</title>
   <style>
@@ -26,8 +26,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 14px;
-      padding: 56px 20px 26px;
+      gap: 10px;
+      padding: 50px 10px 14px;
       pointer-events: none;
     }
     #titulo {
@@ -43,27 +43,47 @@
       animation: surgir .5s .15s ease both;
     }
     #moldura {
-      max-width: 94vw;
-      max-height: 82vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 98vw;
+      max-height: min(92vh, calc(100vh - 116px));
       overflow: hidden;
       border: 1px solid rgba(255,255,255,.23);
-      border-radius: 12px;
+      border-radius: 10px;
       background: rgba(10,10,12,.9);
       box-shadow: 0 18px 70px rgba(0,0,0,.72), 0 0 0 1px rgba(255,255,255,.05);
       pointer-events: auto;
       cursor: zoom-in;
+      outline: none;
     }
-    #moldura.zoom { cursor: zoom-out; }
+    #moldura.zoom {
+      position: fixed;
+      z-index: 4;
+      inset: 14px;
+      width: auto;
+      height: auto;
+      max-width: none;
+      max-height: none;
+      border-color: rgba(255,255,255,.35);
+      border-radius: 8px;
+      background: rgba(0,0,0,.97);
+      cursor: zoom-out;
+    }
     #imagem {
       display: block;
-      max-width: 94vw;
-      max-height: 82vh;
+      max-width: 98vw;
+      max-height: min(92vh, calc(100vh - 116px));
       object-fit: contain;
       transform-origin: center;
+      transition: transform .25s ease;
+    }
+    #moldura.zoom #imagem {
+      max-width: 100%;
+      max-height: 100%;
+      transform: scale(1.55);
     }
     body[data-efeito="foco"] #imagem { animation: foco 1.8s cubic-bezier(.2,.72,.2,1) both; }
-    body[data-efeito="fade"] #imagem { animation: surgir .8s ease both; }
-    body[data-efeito="nenhum"] #imagem { opacity: 1; }
     #legenda {
       max-width: min(88vw, 1000px);
       margin: 0;
@@ -108,10 +128,10 @@
     @keyframes escurecer { from { opacity: 0; } to { opacity: 1; } }
     @keyframes surgir { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes foco {
-      0% { opacity: 0; filter: blur(28px) brightness(.55); transform: scale(1.24); }
+      0% { opacity: 0; filter: blur(28px) brightness(.55); }
       32% { opacity: 1; }
       65% { filter: blur(8px) brightness(.9); }
-      100% { opacity: 1; filter: blur(0) brightness(1); transform: scale(1); }
+      100% { opacity: 1; filter: blur(0) brightness(1); }
     }
     @media (prefers-reduced-motion: reduce) {
       #fundo, #titulo, #legenda, #imagem { animation-duration: .01ms !important; animation-delay: 0ms !important; }
@@ -122,7 +142,9 @@
   <div id="fundo"></div>
   <main id="cena">
     <h1 id="titulo"></h1>
-    <div id="moldura"><img id="imagem" alt="" draggable="false" /></div>
+    <div id="moldura" role="button" tabindex="0" aria-label="Ampliar imagem" aria-pressed="false">
+      <img id="imagem" alt="" draggable="false" />
+    </div>
     <p id="legenda"></p>
     <div id="erro">Não foi possível carregar a imagem desta cena.</div>
   </main>
