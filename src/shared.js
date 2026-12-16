@@ -82,7 +82,6 @@ export function novoPonto() {
       imagem: "",
       titulo: "",
       legenda: "",
-      efeito: "foco",
     },
   };
 }
@@ -140,7 +139,6 @@ export async function abrirObservacao(config = {}) {
     imagem,
     titulo: config.titulo ?? "",
     legenda: config.legenda ?? "",
-    efeito: config.efeito ?? "foco",
   });
   await OBR.modal.close(MODAL_OBSERVAR_ID).catch(() => {});
   await OBR.modal.open({

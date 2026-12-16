@@ -9,10 +9,8 @@ const imagem = document.getElementById("imagem");
 const moldura = document.getElementById("moldura");
 const erro = document.getElementById("erro");
 
-const efeito = ["foco", "fade", "nenhum"].includes(params.get("efeito"))
-  ? params.get("efeito")
-  : "foco";
-document.body.dataset.efeito = efeito;
+// A apresentação usa sempre o foco cinematográfico.
+document.body.dataset.efeito = "foco";
 titulo.textContent = params.get("titulo") ?? "";
 legenda.textContent = params.get("legenda") ?? "";
 
@@ -37,8 +35,16 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") fechar();
 });
 
-moldura.addEventListener("click", () => {
+function alternarZoom() {
   const zoom = moldura.classList.toggle("zoom");
-  imagem.style.transition = "transform .25s ease";
-  imagem.style.transform = zoom ? "scale(1.6)" : "scale(1)";
+  moldura.setAttribute("aria-pressed", String(zoom));
+  moldura.setAttribute("aria-label", zoom ? "Reduzir imagem" : "Ampliar imagem");
+}
+
+moldura.addEventListener("click", alternarZoom);
+moldura.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    alternarZoom();
+  }
 });
