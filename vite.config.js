@@ -16,6 +16,7 @@ export default defineConfig({
         popover: p("./popover.html"), // painel da barra de ferramentas
         ponto: p("./ponto.html"), // painel de um ponto (mestre e jogador)
         background: p("./background.html"), // lógica que roda em segundo plano
+        observar: p("./observar.html"), // visualização de imagens e handouts em tela cheia
       },
     },
   },
