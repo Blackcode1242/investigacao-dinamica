@@ -123,7 +123,7 @@ OBR.onReady(async () => {
     const [item] = await OBR.scene.items.getItems([itemId]);
     const dados = item?.metadata?.[KEY];
     const pericia = dados?.pericias?.find((p) => p.id === periciaId);
-    if (!pericia || pericia.visivel === false || pericia.tentativaConcluida) return;
+    if (!pericia || pericia.visivel === false || pericia.tentativaConcluida || pericia.bloqueada) return;
     if (!obterPistas(pericia).some((p) => !p.descoberta)) return;
 
     await OBR.scene.items.updateItems([itemId], (its) => {
